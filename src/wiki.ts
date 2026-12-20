@@ -172,6 +172,18 @@ export function parseInfobox(w: string): Record<string, string> | undefined {
 
 const SPOILER_SECTION = /events of|ending|death|fate|plot|story|walkthrough|mission appearances|betrayal|aftermath/i;
 
+/** Titles of spoiler sections, including subsections nested under one (e.g. "Chapter Two" under "Events of …"). */
+function spoilerSectionTitles(sections: { title: string; level: number }[]): Set<string> {
+  const out = new Set<string>();
+  let spoilerLevel = Infinity; // level of the enclosing spoiler section, if any
+  for (const s of sections) {
+    if (s.level <= spoilerLevel) spoilerLevel = Infinity;
+    if (SPOILER_SECTION.test(s.title) && spoilerLevel === Infinity) spoilerLevel = s.level;
+    if (spoilerLevel !== Infinity) out.add(s.title);
+  }
+  return out;
+}
+
 function spoilerRisk(title: string, categories: string[], text: string, sections: { title: string }[]): PageResult["spoilerRisk"] {
   const cats = categories.join(" ").toLowerCase();
   if (/missions|story|endings|deaths|deceased|antagonists/.test(cats) || /\{\{spoiler/i.test(text)) return "high";
@@ -224,12 +236,13 @@ export async function getPage(title: string, opts: { section?: string; maxChars?
     sectionTitle = s.title;
   }
   const risk = spoilerRisk(p.title, categories, p.wikitext ?? "", sections);
-  const spoilerSections = sections.filter((x) => SPOILER_SECTION.test(x.title)).map((x) => x.title);
-  const safeSections = sections.filter((x) => !SPOILER_SECTION.test(x.title) && !/gallery|screenshots|navigation|references|see also/i.test(x.title)).map((x) => x.title);
+  const spoilerSet = spoilerSectionTitles(sections);
+  const spoilerSections = sections.filter((x) => spoilerSet.has(x.title)).map((x) => x.title);
+  const safeSections = sections.filter((x) => !spoilerSet.has(x.title) && !/gallery|screenshots|navigation|references|see also/i.test(x.title)).map((x) => x.title);
   let text = wikitextToPlain(wikitext);
   let textWithheld: string | undefined;
   if (!opts.spoilers) {
-    if (sectionTitle && SPOILER_SECTION.test(sectionTitle)) {
+    if (sectionTitle && spoilerSet.has(sectionTitle)) {
       textWithheld = `Section "${sectionTitle}" contains story spoilers. Ask the player first, then call again with spoilers=true.`;
     } else if (!sectionTitle && risk !== "low") {
       textWithheld = `This ${risk === "high" ? "page has story spoilers" : "page may reveal story details"}. Read a safe section instead (${safeSections.join(", ") || "none"}) or, if the player agrees to spoilers, call again with spoilers=true.`;

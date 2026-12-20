@@ -82,6 +82,27 @@ test("spoiler-heavy pages are withheld unless spoilers=true", async () => {
   assert.match(full.text, /Secret twist/);
 });
 
+test("subsections of a spoiler section are withheld too", async () => {
+  fakeWiki((p) => {
+    if (p.get("prop") === "categories") return { query: { pages: [{ title: "Lucia Caminos (GTA VI)", categories: [{ title: "Category:Characters in GTA VI" }] }] } };
+    if (p.get("titles")) return { query: { pages: [{ title: "Lucia Caminos (GTA VI)" }] } };
+    if (p.get("action") === "parse" && !p.get("section"))
+      return { parse: { title: "Lucia Caminos (GTA VI)", wikitext: LUCIA_WIKITEXT, categories: [{ category: "Characters_in_GTA_VI" }], sections: [
+        { index: "1", line: "History", level: "2" }, { index: "2", line: "Chapter Two: Paradise Lost", level: "3" },
+        { index: "3", line: "Description", level: "2" }, { index: "4", line: "Appearance", level: "3" }] } };
+    if (p.get("section") === "2") return { parse: { wikitext: "===Chapter Two: Paradise Lost===\nSecret twist here." } };
+    if (p.get("section") === "4") return { parse: { wikitext: "===Appearance===\nTattoos." } };
+  });
+  const blocked = await getPage("Lucia Caminos", { section: "Chapter Two: Paradise Lost" });
+  assert.equal(blocked.text, "");
+  assert.match(blocked.textWithheld!, /spoilers=true/);
+  const safe = await getPage("Lucia Caminos");
+  assert.deepEqual(safe.spoilerSections, ["History", "Chapter Two: Paradise Lost"]);
+  assert.deepEqual(safe.safeSections, ["Description", "Appearance"]);
+  assert.match((await getPage("Lucia Caminos", { section: "Appearance" })).text, /Tattoos/);
+  assert.match((await getPage("Lucia Caminos", { section: "Chapter Two: Paradise Lost", spoilers: true })).text, /Secret twist/);
+});
+
 test("search marks GTA VI hits by category and ranks them first", async () => {
   fakeWiki((p) => {
     if (p.get("list") === "search") return { query: { search: [{ title: "Infernus", snippet: "a car" }, { title: "Pegassi Zentorno (HD)", snippet: "" }] } };
